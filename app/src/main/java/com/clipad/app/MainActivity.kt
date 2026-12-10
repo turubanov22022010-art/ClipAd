@@ -3,6 +3,7 @@ package com.clipad.app
 import androidx.activity.ComponentActivity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
@@ -130,9 +131,18 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(Color.rgb(13, 16, 24))
         }
         val scroll = ScrollView(this).apply { addView(root) }
-        root.addView(label("ClipAd", 30f, Color.WHITE, true))
-        root.addView(label("Подготовка вертикальных роликов с рекламной вставкой", 14f, 0xFFA5AEBE.toInt()).apply {
-            setPadding(0, dp(6), 0, dp(12))
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(20), dp(18), dp(20))
+            background = roundedBackground(0xFF202C46.toInt(), 0xFF34496F.toInt(), 22)
+        }
+        hero.addView(label("CLIPAD  •  VIDEO STUDIO", 11f, 0xFF9FC3FF.toInt(), true))
+        hero.addView(label("ClipAd", 34f, Color.WHITE, true).apply {
+            setPadding(0, dp(5), 0, dp(2))
+        })
+        hero.addView(label("Вертикальные ролики. Реклама. Готовый монтаж.", 14f, 0xFFD4DDF0.toInt()))
+        root.addView(hero, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(14)
         })
         statusInfo = info("Выбери исходник, рекламу и папку сохранения.")
         statusInfo.setTextColor(0xFFFFD18A.toInt())
@@ -318,12 +328,18 @@ class MainActivity : ComponentActivity() {
         setContentView(scroll)
     }
 
-    private fun section(text: String) = label(text, 18f, 0xFF82B4FF.toInt(), true).apply {
-        setPadding(0, dp(22), 0, dp(8))
+    private fun section(text: String) = label(text, 16f, 0xFFB8D1FF.toInt(), true).apply {
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        background = roundedBackground(0xFF1A2232.toInt(), 0xFF29364D.toInt(), 14)
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.topMargin = dp(18)
+        lp.bottomMargin = dp(5)
+        layoutParams = lp
     }
 
-    private fun info(text: String) = label(text, 14f, 0xFFDCE1EB.toInt()).apply {
-        setPadding(0, dp(10), 0, dp(8))
+    private fun info(text: String) = label(text, 13f, 0xFFDCE4F2.toInt()).apply {
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        background = roundedBackground(0xFF171E2B.toInt(), 0xFF293448.toInt(), 12)
     }
 
     private fun label(text: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
@@ -336,10 +352,23 @@ class MainActivity : ComponentActivity() {
     private fun actionButton(text: String, action: () -> Unit) = Button(this).apply {
         this.text = text
         isAllCaps = false
+        textSize = 14f
+        setTextColor(Color.WHITE)
+        background = roundedBackground(0xFF315D9D.toInt(), 0xFF4779BE.toInt(), 14)
+        stateListAnimator = null
+        minHeight = dp(48)
+        setPadding(dp(14), dp(8), dp(14), dp(8))
         setOnClickListener { action() }
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(4)
+            topMargin = dp(5)
+            bottomMargin = dp(3)
         }
+    }
+
+    private fun roundedBackground(color: Int, stroke: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), stroke)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
