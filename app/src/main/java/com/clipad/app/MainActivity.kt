@@ -144,7 +144,7 @@ class MainActivity : ComponentActivity() {
         root.addView(sourceInfo)
 
         root.addView(section("2. Рекламный ролик"))
-        root.addView(actionButton("Выбрать рекламный MP4") { adPicker.launch(arrayOf("video/*")) })
+        root.addView(actionButton("Выбрать рекламу (MP4 / MOV)") { adPicker.launch(arrayOf("video/*")) })
         adInfo = info("Рекламный MP4 ещё не выбран")
         root.addView(adInfo)
         root.addView(actionButton("Настроить положение и хромакей") {
@@ -173,7 +173,8 @@ class MainActivity : ComponentActivity() {
                     overlayX = prefs.getFloat("overlay_x", 38f),
                     overlayY = prefs.getFloat("overlay_y", 170f),
                     overlayWidth = prefs.getInt("overlay_width", 230),
-                    overlayHeight = prefs.getInt("overlay_height", 130)
+                    overlayHeight = prefs.getInt("overlay_height", 130),
+                    useAlpha = prefs.getBoolean("use_alpha", false)
                 )
                 statusInfo.text = "Готовлю предпросмотр первого минутного фрагмента…"
                 Thread {
