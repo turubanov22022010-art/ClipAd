@@ -1,67 +1,201 @@
 package com.clipad.app
 
 import android.app.Activity
-import android.os.Bundle
+import android.content.Intent
 import android.graphics.Color
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 
 class MainActivity : Activity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(13, 16, 24)
-        window.navigationBarColor = Color.rgb(13, 16, 24)
-        window.decorView.systemUiVisibility = 0
+    private val prefs by lazy { getSharedPreferences("clipad_settings", MODE_PRIVATE) }
+    private var sourceUri: Uri? = null
+    private var adUri: Uri? = null
+    private var outputTreeUri: Uri? = null
+    private lateinit var sourceInfo: TextView
+    private lateinit var adInfo: TextView
+    private lateinit var folderInfo: TextView
+    private lateinit var cropInfo: TextView
+    private lateinit var statusInfo: TextView
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 36, 24, 24)
-            setBackgroundColor(Color.rgb(13, 16, 24))
-            gravity = Gravity.TOP
-        }
-
-        val title = TextView(this).apply {
-            text = "ClipAd"
-            textSize = 32f
-            setTextColor(Color.WHITE)
-            setTypeface(null, android.graphics.Typeface.BOLD)
-        }
-        root.addView(title)
-
-        val subtitle = TextView(this).apply {
-            text = "Вертикальные видео с рекламными вставками"
-            textSize = 14f
-            setTextColor(Color.rgb(165, 174, 190))
-            setPadding(0, 8, 0, 28)
-        }
-        root.addView(subtitle)
-
-        val select = Button(this).apply {
-            text = "Выбрать исходное видео"
-            setOnClickListener {
-                // Video picker and processing flow will be added in the next milestone.
+    private val sourcePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) acceptVideo(uri, true)
+    }
+    private val adPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) acceptVideo(uri, false)
+    }
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                outputTreeUri = uri
+                prefs.edit().putString("output_tree", uri.toString()).apply()
+                folderInfo.text = "Папка: " + (uri.lastPathSegment ?: "выбрана")
+                statusInfo.text = "Папка сохранена. Автоматический экспорт подключим на следующем этапе."
+            } catch (e: Exception) {
+                showError("Не удалось сохранить доступ к папке", e)
             }
         }
-        root.addView(select, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
-
-        val status = TextView(this).apply {
-            text = "Формат экспорта: 720 × 1280 • 30 FPS • MP4\n\n"
-                + "План обработки:\n"
-                + "1. Кадрирование 9:16 с настройкой центра\n"
-                + "2. Деление на полные минутные фрагменты\n"
-                + "3. Заморозка кадра на 00:30\n"
-                + "4. Наложение MP4-рекламы с хромакеем\n"
-                + "5. Автоматическое сохранение готовых файлов"
-            textSize = 15f
-            setTextColor(Color.rgb(220, 225, 235))
-            setPadding(0, 24, 0, 0)
-        }
-        root.addView(status)
-        setContentView(root)
     }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        sourceUri = restoreUri("source_uri")
+        adUri = restoreUri("ad_uri")
+        outputTreeUri = restoreUri("output_tree")
+        buildScreen()
+        refreshFileLabels()
+    }
+
+    private fun restoreUri(key: String): Uri? = prefs.getString(key, null)?.let { runCatching { Uri.parse(it) }.getOrNull() }
+
+    private fun acceptVideo(uri: Uri, isSource: Boolean) {
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val duration = readDuration(uri)
+            if (duration <= 0L) {
+                statusInfo.text = "Не удалось определить длительность файла. Выбери другой MP4."
+                return
+            }
+            if (isSource) {
+                sourceUri = uri
+                prefs.edit().putString("source_uri", uri.toString()).apply()
+                sourceInfo.text = "Исходник: ${displayName(uri)}\nДлительность: ${formatDuration(duration)}"
+            } else {
+                adUri = uri
+                prefs.edit().putString("ad_uri", uri.toString()).apply()
+                adInfo.text = "Реклама: ${displayName(uri)}\nДлительность: ${formatDuration(duration)}"
+            }
+            statusInfo.text = if (isSource) "Исходное видео сохранено." else "Рекламный ролик сохранён."
+        } catch (e: Exception) {
+            showError("Не удалось открыть видео", e)
+        }
+    }
+
+    private fun readDuration(uri: Uri): Long {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(this, uri)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun displayName(uri: Uri): String {
+        var name = "видеофайл"
+        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) name = c.getString(0) ?: name
+        }
+        return name
+    }
+
+    private fun refreshFileLabels() {
+        sourceInfo.text = sourceUri?.let { "Исходник: ${displayName(it)}" } ?: "Исходное видео ещё не выбрано"
+        adInfo.text = adUri?.let { "Реклама: ${displayName(it)}" } ?: "Рекламный MP4 ещё не выбран"
+        folderInfo.text = if (outputTreeUri != null) "Папка сохранения выбрана" else "Папка сохранения не выбрана"
+        sourceUri?.let { uri -> runCatching { sourceInfo.text = "Исходник: ${displayName(uri)}\nДлительность: ${formatDuration(readDuration(uri))}" } }
+        adUri?.let { uri -> runCatching { adInfo.text = "Реклама: ${displayName(uri)}\nДлительность: ${formatDuration(readDuration(uri))}" } }
+    }
+
+    private fun formatDuration(ms: Long): String {
+        val total = ms / 1000
+        return "%02d:%02d:%02d".format(total / 3600, (total % 3600) / 60, total % 60)
+    }
+
+    private fun showError(message: String, error: Exception) {
+        statusInfo.text = "$message: ${error.localizedMessage ?: error.javaClass.simpleName}"
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    private fun buildScreen() {
+        window.statusBarColor = Color.rgb(13, 16, 24)
+        window.navigationBarColor = Color.rgb(13, 16, 24)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(24), dp(20), dp(24))
+            setBackgroundColor(Color.rgb(13, 16, 24))
+        }
+        val scroll = ScrollView(this).apply { addView(root) }
+        root.addView(label("ClipAd", 30f, Color.WHITE, true))
+        root.addView(label("Подготовка вертикальных роликов с рекламной вставкой", 14f, 0xFFA5AEBE.toInt()).apply {
+            setPadding(0, dp(6), 0, dp(20))
+        })
+
+        root.addView(section("1. Исходное видео"))
+        root.addView(actionButton("Выбрать исходное видео") { sourcePicker.launch(arrayOf("video/*")) })
+        sourceInfo = info("Исходное видео ещё не выбрано")
+        root.addView(sourceInfo)
+
+        root.addView(section("2. Рекламный ролик"))
+        root.addView(actionButton("Выбрать рекламный MP4") { adPicker.launch(arrayOf("video/*")) })
+        adInfo = info("Рекламный MP4 ещё не выбран")
+        root.addView(adInfo)
+
+        root.addView(section("3. Положение кадрирования"))
+        cropInfo = info("Смещение по горизонтали: 0%")
+        root.addView(cropInfo)
+        val seek = SeekBar(this).apply {
+            max = 200
+            progress = prefs.getInt("crop_offset", 100)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    val offset = value - 100
+                    cropInfo.text = "Смещение по горизонтали: ${if (offset > 0) "+" else ""}$offset%"
+                    if (fromUser) prefs.edit().putInt("crop_offset", value).apply()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }
+        root.addView(seek)
+
+        root.addView(section("4. Папка готовых видео"))
+        root.addView(actionButton("Выбрать папку сохранения") { folderPicker.launch(null) })
+        folderInfo = info("Папка сохранения не выбрана")
+        root.addView(folderInfo)
+
+        root.addView(section("Параметры обработки"))
+        root.addView(info("• Кадр 9:16, экспорт 720×1280 / 30 FPS\n• Только полные минутные фрагменты\n• На отметке 00:30 — стоп-кадр и рекламный MP4\n• После рекламы исходное видео продолжится с 00:30\n• Настройки выбора файлов сохраняются между запусками"))
+        statusInfo = info("Выбери исходник, рекламу и папку. Сам экспорт будет добавлен после проверки видеопайплайна.")
+        statusInfo.setTextColor(0xFFFFD18A.toInt())
+        root.addView(statusInfo)
+        setContentView(scroll)
+    }
+
+    private fun section(text: String) = label(text, 18f, 0xFF82B4FF.toInt(), true).apply {
+        setPadding(0, dp(22), 0, dp(8))
+    }
+
+    private fun info(text: String) = label(text, 14f, 0xFFDCE1EB.toInt()).apply {
+        setPadding(0, dp(10), 0, dp(8))
+    }
+
+    private fun label(text: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+        this.text = text
+        textSize = size
+        setTextColor(color)
+        if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
+    }
+
+    private fun actionButton(text: String, action: () -> Unit) = Button(this).apply {
+        this.text = text
+        isAllCaps = false
+        setOnClickListener { action() }
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(4)
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }
