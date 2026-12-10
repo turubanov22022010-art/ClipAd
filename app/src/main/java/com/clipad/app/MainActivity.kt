@@ -175,10 +175,40 @@ class MainActivity : ComponentActivity() {
         root.addView(actionButton("Выбрать папку сохранения") { folderPicker.launch(null) })
         folderInfo = info("Папка сохранения не выбрана")
         root.addView(folderInfo)
+        root.addView(actionButton("Проверить план нарезки") {
+            val source = sourceUri
+            val ad = adUri
+            if (source == null || ad == null || outputTreeUri == null) {
+                Toast.makeText(this, "Выбери исходник, рекламу и папку сохранения", Toast.LENGTH_LONG).show()
+            } else {
+                runCatching {
+                    val sourceDuration = readDuration(source)
+                    val adDuration = readDuration(ad)
+                    val segments = SegmentPlanner.create(sourceDuration, adDuration)
+                    val remainder = SegmentPlanner.discardedRemainderMs(sourceDuration)
+                    val details = buildString {
+                        append("Будет создано фрагментов: ${segments.size}\\n")
+                        append("Длительность каждого после вставки: ${formatDuration(segments.first().expectedOutputDurationMs)}\\n")
+                        append("Реклама вставляется после первых 30 секунд каждого фрагмента.\\n")
+                        append("Остаток исходника меньше минуты будет отброшен: ${formatDuration(remainder)}\\n\\n")
+                        segments.take(20).forEach { segment ->
+                            append("Фрагмент ${segment.index}: ${formatDuration(segment.sourceStartMs)}–${formatDuration(segment.sourceEndMs)}; реклама с 00:30\\n")
+                        }
+                        if (segments.size > 20) append("…и ещё ${segments.size - 20} фрагм.")
+                    }
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("План обработки")
+                        .setMessage(details)
+                        .setPositiveButton("Понятно", null)
+                        .show()
+                    statusInfo.text = "План рассчитан: ${segments.size} полных минутных фрагментов. Экспорт пока не запускается."
+                }.onFailure { showError("Не удалось рассчитать план", it as? Exception ?: Exception(it)) }
+            }
+        })
 
         root.addView(section("Параметры обработки"))
         root.addView(info("• Кадр 9:16, экспорт 720×1280 / 30 FPS\n• Только полные минутные фрагменты\n• На отметке 00:30 — стоп-кадр и рекламный MP4\n• После рекламы исходное видео продолжится с 00:30\n• Настройки выбора файлов сохраняются между запусками"))
-        statusInfo = info("Выбери исходник, рекламу и папку. Сам экспорт будет добавлен после проверки видеопайплайна.")
+        statusInfo = info("Выбери исходник, рекламу и папку, затем проверь план нарезки. Экспорт видео будет следующим этапом.")
         statusInfo.setTextColor(0xFFFFD18A.toInt())
         root.addView(statusInfo)
         setContentView(scroll)
