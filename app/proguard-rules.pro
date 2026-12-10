@@ -1,0 +1,1 @@
+# ClipAd ProGuard rules
