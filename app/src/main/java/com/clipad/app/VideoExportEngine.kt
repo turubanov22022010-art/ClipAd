@@ -166,7 +166,7 @@ class VideoExportEngine(private val context: Context) {
         val resume = seconds(startMs + beforeDurationMs)
         val color = String.format(Locale.US, "0x%02X%02X%02X",
             Color.red(settings.keyColor), Color.green(settings.keyColor), Color.blue(settings.keyColor))
-        val similarity = (settings.tolerance.coerceIn(0, 255) / 255.0).coerceIn(0.02, 0.75)
+        val similarity = (settings.tolerance.coerceIn(0, 255) / 1000.0).coerceIn(0.01, 0.25)
         val overlayW = (settings.overlayWidth / 300.0 * 720.0).toInt().coerceIn(80, 700)
         val overlayH = (settings.overlayHeight / 533.0 * 1280.0).toInt().coerceIn(45, 1200)
         val overlayX = (settings.overlayX / 300.0 * 720.0).toInt().coerceIn(0, 720 - overlayW)
@@ -175,11 +175,11 @@ class VideoExportEngine(private val context: Context) {
         val sourceAudio = if (sourceHasAudio) "[0:a:0]" else "[3:a:0]"
         val adAudio = if (adHasAudio) "[1:a:0]" else "[4:a:0]"
 
-        val sourceVideo = "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280:x='(iw-ow)*$cropX/200':y='(ih-oh)/2',setsar=1,fps=30,format=yuv420p"
+        val sourceVideo = "scale=720:1280:force_original_aspect_ratio=increase:force_divisible_by=2:flags=lanczos,crop=720:1280:(iw-720)*$cropX/200:(ih-1280)/2,setsar=1,fps=30,format=yuv420p"
         val filter = buildString {
             append("[0:v]trim=start=$start:duration=$beforeSeconds,setpts=PTS-STARTPTS,$sourceVideo[vbefore];")
             append("[2:v]trim=duration=$adSeconds,setpts=PTS-STARTPTS,$sourceVideo[freeze];")
-            append("[1:v]trim=duration=$adSeconds,setpts=PTS-STARTPTS,scale=$overlayW:$overlayH,chromakey=$color:$similarity:0.08[adkey];")
+            append("[1:v]trim=duration=$adSeconds,setpts=PTS-STARTPTS,scale=$overlayW:$overlayH:flags=lanczos,format=rgba,chromakey=$color:$similarity:0.06[adkey];")
             append("[freeze][adkey]overlay=x=$overlayX:y=$overlayY:eof_action=pass,trim=duration=$adSeconds,setpts=PTS-STARTPTS,format=yuv420p[vad];")
             append("[0:v]trim=start=$resume:duration=$afterSeconds,setpts=PTS-STARTPTS,$sourceVideo[vafter];")
             append("[vbefore][vad][vafter]concat=n=3:v=1:a=0[vout];")
@@ -195,7 +195,7 @@ class VideoExportEngine(private val context: Context) {
             "-f", "lavfi", "-t", adSeconds, "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
             "-filter_complex", filter,
             "-map", "[vout]", "-map", "[aout]",
-            "-c:v", "h264_mediacodec", "-b:v", "5M", "-r", "30", "-pix_fmt", "yuv420p",
+            "-c:v", "h264_mediacodec", "-b:v", "8M", "-maxrate", "10M", "-bufsize", "16M", "-r", "30", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
             "-movflags", "+faststart", "-t", seconds(totalDurationMs), output
         )
