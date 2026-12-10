@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity() {
                 outputTreeUri = uri
                 prefs.edit().putString("output_tree", uri.toString()).apply()
                 folderInfo.text = "Папка: " + (uri.lastPathSegment ?: "выбрана")
-                statusInfo.text = "Папка сохранена. Автоматический экспорт подключим на следующем этапе."
+                statusInfo.text = "Папка сохранена. Можно запускать экспорт."
             } catch (e: Exception) {
                 showError("Не удалось сохранить доступ к папке", e)
             }
@@ -246,7 +246,7 @@ class MainActivity : ComponentActivity() {
                         .setMessage(details)
                         .setPositiveButton("Понятно", null)
                         .show()
-                    statusInfo.text = "План рассчитан: ${segments.size} полных минутных фрагментов. Экспорт пока не запускается."
+                    statusInfo.text = "План рассчитан: ${segments.size} полных минутных фрагментов."
                 }.onFailure { showError("Не удалось рассчитать план", it as? Exception ?: Exception(it)) }
             }
         })
