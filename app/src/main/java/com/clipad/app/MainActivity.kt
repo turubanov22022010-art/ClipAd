@@ -187,12 +187,12 @@ class MainActivity : ComponentActivity() {
                     val segments = SegmentPlanner.create(sourceDuration, adDuration)
                     val remainder = SegmentPlanner.discardedRemainderMs(sourceDuration)
                     val details = buildString {
-                        append("Будет создано фрагментов: ${segments.size}\\n")
-                        append("Длительность каждого после вставки: ${formatDuration(segments.first().expectedOutputDurationMs)}\\n")
-                        append("Реклама вставляется после первых 30 секунд каждого фрагмента.\\n")
-                        append("Остаток исходника меньше минуты будет отброшен: ${formatDuration(remainder)}\\n\\n")
+                        append("Будет создано фрагментов: ${segments.size}\n")
+                        append("Длительность каждого после вставки: ${formatDuration(segments.first().expectedOutputDurationMs)}\n")
+                        append("Реклама вставляется после первых 30 секунд каждого фрагмента.\n")
+                        append("Остаток исходника меньше минуты будет отброшен: ${formatDuration(remainder)}\n\n")
                         segments.take(20).forEach { segment ->
-                            append("Фрагмент ${segment.index}: ${formatDuration(segment.sourceStartMs)}–${formatDuration(segment.sourceEndMs)}; реклама с 00:30\\n")
+                            append("Фрагмент ${segment.index}: ${formatDuration(segment.sourceStartMs)}–${formatDuration(segment.sourceEndMs)}; реклама с 00:30\n")
                         }
                         if (segments.size > 20) append("…и ещё ${segments.size - 20} фрагм.")
                     }
