@@ -132,8 +132,11 @@ class MainActivity : ComponentActivity() {
         val scroll = ScrollView(this).apply { addView(root) }
         root.addView(label("ClipAd", 30f, Color.WHITE, true))
         root.addView(label("Подготовка вертикальных роликов с рекламной вставкой", 14f, 0xFFA5AEBE.toInt()).apply {
-            setPadding(0, dp(6), 0, dp(20))
+            setPadding(0, dp(6), 0, dp(12))
         })
+        statusInfo = info("Выбери исходник, рекламу и папку сохранения.")
+        statusInfo.setTextColor(0xFFFFD18A.toInt())
+        root.addView(statusInfo)
 
         root.addView(section("1. Исходное видео"))
         root.addView(actionButton("Выбрать исходное видео") { sourcePicker.launch(arrayOf("video/*")) })
@@ -157,7 +160,7 @@ class MainActivity : ComponentActivity() {
         })
 
 
-        root.addView(actionButton("Предпросмотр готового фрагмента") {
+        root.addView(actionButton("Предпросмотр (10 сек + реклама + 10 сек)") {
             val source = sourceUri
             val ad = adUri
             if (source == null || ad == null) {
@@ -247,7 +250,8 @@ class MainActivity : ComponentActivity() {
                     overlayHeight = prefs.getInt("overlay_height", 130)
                 )
                 exportButton.isEnabled = false
-                statusInfo.text = "Запускаю локальную обработку…"
+                exportButton.text = "Собираю видео…"
+                statusInfo.text = "Задача запущена. Подготавливаю файлы…"
                 Thread {
                     try {
                         val files = VideoExportEngine(this).export(source, ad, folder, settings) { message ->
@@ -256,6 +260,7 @@ class MainActivity : ComponentActivity() {
                         runOnUiThread {
                             statusInfo.text = "Готово. Создано файлов: ${files.size}"
                             exportButton.isEnabled = true
+                            exportButton.text = "Собрать видео"
                             android.app.AlertDialog.Builder(this)
                                 .setTitle("Экспорт завершён")
                                 .setMessage(files.joinToString("\n"))
@@ -266,6 +271,7 @@ class MainActivity : ComponentActivity() {
                         runOnUiThread {
                             statusInfo.text = "Ошибка сборки: ${error.localizedMessage ?: error.javaClass.simpleName}"
                             exportButton.isEnabled = true
+                            exportButton.text = "Собрать видео"
                             Toast.makeText(this, "Не удалось собрать видео", Toast.LENGTH_LONG).show()
                         }
                     }
@@ -307,9 +313,6 @@ class MainActivity : ComponentActivity() {
 
         root.addView(section("Параметры обработки"))
         root.addView(info("• Кадр 9:16, экспорт 720×1280 / 30 FPS\n• Только полные минутные фрагменты\n• На отметке 00:30 — стоп-кадр и рекламный MP4\n• После рекламы исходное видео продолжится с 00:30\n• Экспорт MP4 выполняется локально через FFmpeg\n• Настройки выбора файлов сохраняются между запусками"))
-        statusInfo = info("Выбери исходник, рекламу и папку, настрой оверлей и нажми «Собрать видео».")
-        statusInfo.setTextColor(0xFFFFD18A.toInt())
-        root.addView(statusInfo)
         setContentView(scroll)
     }
 
