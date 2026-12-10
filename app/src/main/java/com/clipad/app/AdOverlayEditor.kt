@@ -173,7 +173,7 @@ class AdOverlayEditor(
         root.addView(buttons)
         val scroll = ScrollView(activity).apply {
             isFillViewport = false
-            addView(root, ScrollView.LayoutParams(
+            addView(root, ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ))
