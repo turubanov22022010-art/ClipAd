@@ -12,6 +12,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
@@ -184,7 +186,8 @@ class MainActivity : ComponentActivity() {
                     overlayY = prefs.getFloat("overlay_y", 170f),
                     overlayWidth = prefs.getInt("overlay_width", 230),
                     overlayHeight = prefs.getInt("overlay_height", 130),
-                    useAlpha = prefs.getBoolean("use_alpha", false)
+                    useAlpha = prefs.getBoolean("use_alpha", false),
+                    outputHeight = prefs.getInt("output_height", 1920)
                 )
                 statusInfo.text = "Готовлю предпросмотр первого минутного фрагмента…"
                 Thread {
@@ -240,7 +243,35 @@ class MainActivity : ComponentActivity() {
         }
         root.addView(seek)
 
-        root.addView(section("4. Папка готовых видео"))
+        root.addView(section("4. Качество экспорта"))
+        val qualityGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.HORIZONTAL
+        }
+        val quality720 = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "720p • легче"
+            setTextColor(0xFFDCE4F2.toInt())
+            textSize = 14f
+        }
+        val quality1080 = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "1080p • чётче"
+            setTextColor(0xFFDCE4F2.toInt())
+            textSize = 14f
+        }
+        qualityGroup.addView(quality720)
+        qualityGroup.addView(quality1080)
+        val savedHeight = prefs.getInt("output_height", 1920)
+        qualityGroup.check(if (savedHeight >= 1920) quality1080.id else quality720.id)
+        qualityGroup.setOnCheckedChangeListener { _, checkedId ->
+            val height = if (checkedId == quality1080.id) 1920 else 1280
+            prefs.edit().putInt("output_height", height).apply()
+            statusInfo.text = if (height == 1920) "Выбрано 1080p. Экспорт займёт больше времени и места." else "Выбрано 720p. Более быстрая обработка."
+        }
+        root.addView(qualityGroup)
+        root.addView(info("1080p: 1080×1920, до 18 Мбит/с. 720p: 720×1280, до 10 Мбит/с."))
+
+        root.addView(section("5. Папка готовых видео"))
         root.addView(actionButton("Выбрать папку сохранения") { folderPicker.launch(null) })
         folderInfo = info("Папка сохранения не выбрана")
         root.addView(folderInfo)
@@ -259,7 +290,8 @@ class MainActivity : ComponentActivity() {
                     overlayY = prefs.getFloat("overlay_y", 170f),
                     overlayWidth = prefs.getInt("overlay_width", 230),
                     overlayHeight = prefs.getInt("overlay_height", 130),
-                    useAlpha = prefs.getBoolean("use_alpha", false)
+                    useAlpha = prefs.getBoolean("use_alpha", false),
+                    outputHeight = prefs.getInt("output_height", 1920)
                 )
                 exportButton.isEnabled = false
                 exportButton.text = "Собираю видео…"
@@ -324,7 +356,7 @@ class MainActivity : ComponentActivity() {
         })
 
         root.addView(section("Параметры обработки"))
-        root.addView(info("• Кадр 9:16, экспорт 720×1280 / 30 FPS\n• Только полные минутные фрагменты\n• На отметке 00:30 — стоп-кадр и рекламный MP4\n• После рекламы исходное видео продолжится с 00:30\n• Экспорт MP4 выполняется локально через FFmpeg\n• Настройки выбора файлов сохраняются между запусками"))
+        root.addView(info("• Кадр 9:16, экспорт 720p или 1080p / 30 FPS\n• Только полные минутные фрагменты\n• На отметке 00:30 — стоп-кадр и рекламный MP4\n• После рекламы исходное видео продолжится с 00:30\n• Экспорт MP4 выполняется локально через FFmpeg\n• Настройки выбора файлов сохраняются между запусками"))
         setContentView(scroll)
     }
 
