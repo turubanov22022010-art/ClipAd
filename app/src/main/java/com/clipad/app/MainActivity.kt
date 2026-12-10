@@ -141,6 +141,17 @@ class MainActivity : ComponentActivity() {
         root.addView(actionButton("Выбрать рекламный MP4") { adPicker.launch(arrayOf("video/*")) })
         adInfo = info("Рекламный MP4 ещё не выбран")
         root.addView(adInfo)
+        root.addView(actionButton("Настроить положение и хромакей") {
+            val source = sourceUri
+            val ad = adUri
+            if (source == null || ad == null) {
+                Toast.makeText(this, "Сначала выбери исходное видео и рекламный MP4", Toast.LENGTH_LONG).show()
+            } else {
+                AdOverlayEditor(this, source, ad, prefs) {
+                    statusInfo.text = "Настройки рекламной вставки сохранены."
+                }.show()
+            }
+        })
 
         root.addView(section("3. Положение кадрирования"))
         cropInfo = info("Смещение по горизонтали: 0%")
