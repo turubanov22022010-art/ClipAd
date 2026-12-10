@@ -10,6 +10,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -29,6 +30,7 @@ class AdOverlayEditor(
 ) {
     private var keyColor = prefs.getInt("key_color", Color.GREEN)
     private var tolerance = prefs.getInt("key_tolerance", 25)
+    private var useAlpha = prefs.getBoolean("use_alpha", false)
     private var overlayX = prefs.getFloat("overlay_x", 38f)
     private var overlayY = prefs.getFloat("overlay_y", 170f)
     private var overlayWidth = prefs.getInt("overlay_width", 230)
@@ -122,6 +124,15 @@ class AdOverlayEditor(
             setTextColor(Color.WHITE)
         }
         root.addView(seekLabel)
+        root.addView(CheckBox(activity).apply {
+            text = "Реклама уже с прозрачностью (MOV с Alpha)"
+            setTextColor(Color.WHITE)
+            isChecked = useAlpha
+            setOnCheckedChangeListener { _, checked ->
+                useAlpha = checked
+                renderKeyed()
+            }
+        })
         root.addView(SeekBar(activity).apply {
             max = 255
             progress = tolerance
@@ -148,6 +159,7 @@ class AdOverlayEditor(
                 prefs.edit()
                     .putInt("key_color", keyColor)
                     .putInt("key_tolerance", tolerance)
+                    .putBoolean("use_alpha", useAlpha)
                     .putFloat("overlay_x", overlayX)
                     .putFloat("overlay_y", overlayY)
                     .putInt("overlay_width", overlayWidth)
@@ -186,8 +198,8 @@ class AdOverlayEditor(
                     val d = distance(event)
                     if (lastDistance > 0f) {
                         val factor = d / lastDistance
-                        params.width = (params.width * factor).toInt().coerceIn(dp(80), dp(290))
-                        params.height = (params.height * factor).toInt().coerceIn(dp(45), dp(300))
+                        params.width = (params.width * factor).toInt().coerceIn(dp(80), dp(300))
+                        params.height = (params.height * factor).toInt().coerceIn(dp(45), dp(533))
                         overlayWidth = (params.width / activity.resources.displayMetrics.density).toInt()
                         overlayHeight = (params.height / activity.resources.displayMetrics.density).toInt()
                         view.layoutParams = params
@@ -233,6 +245,13 @@ class AdOverlayEditor(
 
     private fun renderKeyed() {
         val source = adBitmap ?: return
+        if (useAlpha) {
+            keyedBitmap?.recycle()
+            keyedBitmap = null
+            if (::overlay.isInitialized) overlay.setImageBitmap(source)
+            if (::keyLabel.isInitialized) keyLabel.text = "Режим Alpha: прозрачность берётся из самого MOV"
+            return
+        }
         val output = source.copy(Bitmap.Config.ARGB_8888, true)
         val pixels = IntArray(output.width * output.height)
         output.getPixels(pixels, 0, output.width, 0, 0, output.width, output.height)
