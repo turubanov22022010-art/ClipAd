@@ -38,6 +38,8 @@ class VideoExportEngine(private val context: Context) {
         val sourceDuration = probeDuration(source.absolutePath)
         val adDuration = probeDuration(ad.absolutePath)
         val segments = SegmentPlanner.create(sourceDuration, adDuration)
+        val sourceHasAudio = hasAudio(source.absolutePath)
+        val adHasAudio = hasAudio(ad.absolutePath)
         val target = DocumentFile.fromTreeUri(context, outputTreeUri)
             ?: error("Не удалось открыть выбранную папку сохранения.")
 
@@ -56,7 +58,8 @@ class VideoExportEngine(private val context: Context) {
             val tempOutput = File(workDir, "clip_${segment.index}.mp4")
             val command = buildRenderArguments(
                 source.absolutePath, ad.absolutePath, freeze.absolutePath,
-                tempOutput.absolutePath, segment.sourceStartMs, adDuration, settings
+                tempOutput.absolutePath, segment.sourceStartMs, adDuration, settings,
+                sourceHasAudio, adHasAudio
             )
             onProgress("Рендер фрагмента ${segment.index} из ${segments.size}…")
             val render = FFmpegKit.executeWithArguments(command)
@@ -89,7 +92,9 @@ class VideoExportEngine(private val context: Context) {
         output: String,
         startMs: Long,
         adDurationMs: Long,
-        settings: Settings
+        settings: Settings,
+        sourceHasAudio: Boolean,
+        adHasAudio: Boolean
     ): Array<String> {
         val adSeconds = seconds(adDurationMs)
         val start = seconds(startMs)
@@ -102,6 +107,8 @@ class VideoExportEngine(private val context: Context) {
         val overlayX = (settings.overlayX / 300.0 * 720.0).toInt().coerceIn(0, 720 - overlayW)
         val overlayY = (settings.overlayY / 533.0 * 1280.0).toInt().coerceIn(0, 1280 - overlayH)
         val cropX = settings.cropProgress.coerceIn(0, 200)
+        val sourceAudio = if (sourceHasAudio) "[0:a:0]" else "[3:a:0]"
+        val adAudio = if (adHasAudio) "[1:a:0]" else "[4:a:0]"
 
         val sourceVideo = "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280:x='(in_w-out_w)*$cropX/200':y='(in_h-out_h)/2',setsar=1,fps=30,format=yuv420p"
         val filter = buildString {
@@ -111,20 +118,29 @@ class VideoExportEngine(private val context: Context) {
             append("[freeze][adkey]overlay=x=$overlayX:y=$overlayY:shortest=1,trim=duration=$adSeconds,setpts=PTS-STARTPTS,format=yuv420p[vad];")
             append("[0:v]trim=start=$resume:duration=30,setpts=PTS-STARTPTS,$sourceVideo[vafter];")
             append("[vbefore][vad][vafter]concat=n=3:v=1:a=0[vout];")
-            append("[0:a:0]atrim=start=$start:duration=30,asetpts=PTS-STARTPTS[abefore];")
-            append("[1:a:0]atrim=duration=$adSeconds,asetpts=PTS-STARTPTS[aad];")
-            append("[0:a:0]atrim=start=$resume:duration=30,asetpts=PTS-STARTPTS[aafter];")
+            append("$sourceAudio" + "atrim=start=$start:duration=30,asetpts=PTS-STARTPTS[abefore];")
+            append("$adAudio" + "atrim=duration=$adSeconds,asetpts=PTS-STARTPTS[aad];")
+            append("$sourceAudio" + "atrim=start=$resume:duration=30,asetpts=PTS-STARTPTS[aafter];")
             append("[abefore][aad][aafter]concat=n=3:v=0:a=1[aout]")
         }
         return arrayOf(
             "-y", "-i", source, "-i", ad, "-loop", "1", "-framerate", "30",
             "-t", adSeconds, "-i", freeze,
+            "-f", "lavfi", "-t", seconds(60_000L + adDurationMs), "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+            "-f", "lavfi", "-t", adSeconds, "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
             "-filter_complex", filter,
             "-map", "[vout]", "-map", "[aout]",
             "-c:v", "h264_mediacodec", "-b:v", "5M", "-r", "30", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
             "-movflags", "+faststart", "-t", seconds(60_000L + adDurationMs), output
         )
+    }
+
+    private fun hasAudio(path: String): Boolean {
+        val session = FFprobeKit.executeWithArguments(arrayOf(
+            "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_type", "-of", "csv=p=0", path
+        ))
+        return ReturnCode.isSuccess(session.returnCode) && !session.output.isNullOrBlank()
     }
 
     private fun probeDuration(path: String): Long {
