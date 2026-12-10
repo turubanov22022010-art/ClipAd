@@ -15,6 +15,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import kotlin.math.hypot
@@ -170,11 +171,22 @@ class AdOverlayEditor(
             }
         }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(buttons)
-        dialog.setContentView(root)
-        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        val scroll = ScrollView(activity).apply {
+            isFillViewport = false
+            addView(root, ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        dialog.setContentView(scroll)
         renderKeyed()
         dialog.show()
-        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        val maxDialogHeight = (activity.resources.displayMetrics.heightPixels - dp(56))
+            .coerceAtLeast(dp(420))
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            maxDialogHeight
+        )
     }
 
     private fun handleTouch(view: View, event: MotionEvent): Boolean {
