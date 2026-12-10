@@ -31,4 +31,6 @@ android {
 
 dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
+    implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("dev.ffmpegkit-maintained:ffmpeg-kit-full:8.1.9")
 }
