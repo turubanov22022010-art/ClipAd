@@ -19,7 +19,8 @@ class VideoExportEngine(private val context: Context) {
         val overlayX: Float,
         val overlayY: Float,
         val overlayWidth: Int,
-        val overlayHeight: Int
+        val overlayHeight: Int,
+        val useAlpha: Boolean
     )
 
 
@@ -167,8 +168,8 @@ class VideoExportEngine(private val context: Context) {
         val color = String.format(Locale.US, "0x%02X%02X%02X",
             Color.red(settings.keyColor), Color.green(settings.keyColor), Color.blue(settings.keyColor))
         val similarity = (settings.tolerance.coerceIn(0, 255) / 1000.0).coerceIn(0.01, 0.25)
-        val overlayW = (settings.overlayWidth / 300.0 * 720.0).toInt().coerceIn(80, 700)
-        val overlayH = (settings.overlayHeight / 533.0 * 1280.0).toInt().coerceIn(45, 1200)
+        val overlayW = (settings.overlayWidth / 300.0 * 720.0).toInt().coerceIn(80, 720)
+        val overlayH = (settings.overlayHeight / 533.0 * 1280.0).toInt().coerceIn(45, 1280)
         val overlayX = (settings.overlayX / 300.0 * 720.0).toInt().coerceIn(0, 720 - overlayW)
         val overlayY = (settings.overlayY / 533.0 * 1280.0).toInt().coerceIn(0, 1280 - overlayH)
         val cropX = settings.cropProgress.coerceIn(0, 200)
@@ -179,8 +180,12 @@ class VideoExportEngine(private val context: Context) {
         val filter = buildString {
             append("[0:v]trim=start=$start:duration=$beforeSeconds,setpts=PTS-STARTPTS,$sourceVideo[vbefore];")
             append("[2:v]trim=duration=$adSeconds,setpts=PTS-STARTPTS,$sourceVideo[freeze];")
-            append("[1:v]trim=duration=$adSeconds,setpts=PTS-STARTPTS,scale=$overlayW:$overlayH:flags=lanczos,chromakey=$color:$similarity:0.06[adkey];")
-            append("[freeze][adkey]overlay=x=$overlayX:y=$overlayY:eof_action=pass,trim=duration=$adSeconds,setpts=PTS-STARTPTS,format=yuv420p[vad];")
+            if (settings.useAlpha) {
+                append("[1:v]trim=duration=$adSeconds,setpts=PTS-STARTPTS,scale=$overlayW:$overlayH:flags=lanczos,format=rgba[adkey];")
+            } else {
+                append("[1:v]trim=duration=$adSeconds,setpts=PTS-STARTPTS,scale=$overlayW:$overlayH:flags=lanczos,chromakey=$color:$similarity:0.06,format=rgba[adkey];")
+            }
+            append("[freeze][adkey]overlay=x=$overlayX:y=$overlayY:eof_action=pass:format=auto,trim=duration=$adSeconds,setpts=PTS-STARTPTS,format=yuv420p[vad];")
             append("[0:v]trim=start=$resume:duration=$afterSeconds,setpts=PTS-STARTPTS,$sourceVideo[vafter];")
             append("[vbefore][vad][vafter]concat=n=3:v=1:a=0[vout];")
             append("$sourceAudio" + "atrim=start=$start:duration=$beforeSeconds,aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[abefore];")
@@ -195,7 +200,7 @@ class VideoExportEngine(private val context: Context) {
             "-f", "lavfi", "-t", adSeconds, "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
             "-filter_complex", filter,
             "-map", "[vout]", "-map", "[aout]",
-            "-c:v", "h264_mediacodec", "-b:v", "8M", "-maxrate", "10M", "-bufsize", "16M", "-r", "30", "-pix_fmt", "yuv420p",
+            "-c:v", "h264_mediacodec", "-b:v", "12M", "-maxrate", "14M", "-bufsize", "24M", "-r", "30", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
             "-movflags", "+faststart", "-t", seconds(totalDurationMs), output
         )
