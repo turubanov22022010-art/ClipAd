@@ -231,9 +231,9 @@ class VideoExportEngine(private val context: Context) {
             { session -> completed = session; latch.countDown() },
             { },
             { statistics ->
-                val time = statistics.time.coerceAtLeast(0L)
+                val time = statistics.time.coerceAtLeast(0.0)
                 val percent = if (expectedDurationMs > 0L) {
-                    ((time * 100L) / expectedDurationMs).coerceIn(0L, 99L)
+                    ((time * 100.0) / expectedDurationMs.toDouble()).toLong().coerceIn(0L, 99L)
                 } else 0L
                 onProgress("$label: рендеринг $percent%")
             }
