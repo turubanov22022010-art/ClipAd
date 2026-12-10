@@ -33,9 +33,17 @@ class VideoExportEngine(private val context: Context) {
             deleteRecursively()
             mkdirs()
         }
-        val source = copyToCache(sourceUri, File(workDir, "source.mp4"))
-        val ad = copyToCache(adUri, File(workDir, "ad.mp4"))
+        onProgress("Копирую исходное видео…")
+        val source = copyToCache(sourceUri, File(workDir, "source.mp4")) { done, total ->
+            onProgress(copyProgress("Исходник", done, total))
+        }
+        onProgress("Копирую рекламный ролик…")
+        val ad = copyToCache(adUri, File(workDir, "ad.mp4")) { done, total ->
+            onProgress(copyProgress("Реклама", done, total))
+        }
+        onProgress("Проверяю длительность исходника…")
         val sourceDuration = probeDuration(source.absolutePath)
+        onProgress("Проверяю длительность рекламы…")
         val adDuration = probeDuration(ad.absolutePath)
         val segment = SegmentPlanner.create(sourceDuration, adDuration).firstOrNull()
             ?: error("В исходнике нет ни одной полной минуты для предпросмотра.")
@@ -52,9 +60,10 @@ class VideoExportEngine(private val context: Context) {
         onProgress("Рендерю предпросмотр первого фрагмента…")
         val render = FFmpegKit.executeWithArguments(buildRenderArguments(
             source.absolutePath, ad.absolutePath, freeze.absolutePath,
-            preview.absolutePath, segment.sourceStartMs, adDuration, settings,
-            hasAudio(source.absolutePath), hasAudio(ad.absolutePath)
-        ))
+            preview.absolutePath, segment.adInsertAtMs - 5_000L, adDuration, settings,
+            hasAudio(source.absolutePath), hasAudio(ad.absolutePath),
+            beforeDurationMs = 5_000L, afterDurationMs = 5_000L
+        ), "Предпросмотр", 10_000L + adDuration)
         check(ReturnCode.isSuccess(render.returnCode)) {
             "Ошибка предпросмотра: ${render.failStackTrace ?: render.allLogsAsString}"
         }
@@ -104,7 +113,8 @@ class VideoExportEngine(private val context: Context) {
                 sourceHasAudio, adHasAudio
             )
             onProgress("Рендер фрагмента ${segment.index} из ${segments.size}…")
-            val render = FFmpegKit.executeWithArguments(command)
+            val expectedDuration = 60_000L + adDuration
+            val render = executeWithProgress(command, "Фрагмент " + segment.index + "/" + segments.size, expectedDuration, onProgress)
             check(ReturnCode.isSuccess(render.returnCode)) {
                 "Ошибка рендера фрагмента ${segment.index}: ${render.failStackTrace ?: render.allLogsAsString}"
             }
@@ -136,11 +146,16 @@ class VideoExportEngine(private val context: Context) {
         adDurationMs: Long,
         settings: Settings,
         sourceHasAudio: Boolean,
-        adHasAudio: Boolean
+        adHasAudio: Boolean,
+        beforeDurationMs: Long = 30_000L,
+        afterDurationMs: Long = 30_000L
     ): Array<String> {
         val adSeconds = seconds(adDurationMs)
+        val beforeSeconds = seconds(beforeDurationMs)
+        val afterSeconds = seconds(afterDurationMs)
+        val totalDurationMs = beforeDurationMs + adDurationMs + afterDurationMs
         val start = seconds(startMs)
-        val resume = seconds(startMs + SegmentPlanner.AD_INSERT_OFFSET_MS)
+        val resume = seconds(startMs + beforeDurationMs)
         val color = String.format(Locale.US, "0x%02X%02X%02X",
             Color.red(settings.keyColor), Color.green(settings.keyColor), Color.blue(settings.keyColor))
         val similarity = (settings.tolerance.coerceIn(0, 255) / 255.0).coerceIn(0.02, 0.75)
@@ -154,27 +169,27 @@ class VideoExportEngine(private val context: Context) {
 
         val sourceVideo = "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280:x='(iw-ow)*$cropX/200':y='(ih-oh)/2',setsar=1,fps=30,format=yuv420p"
         val filter = buildString {
-            append("[0:v]trim=start=$start:duration=30,setpts=PTS-STARTPTS,$sourceVideo[vbefore];")
+            append("[0:v]trim=start=$start:duration=$beforeSeconds,setpts=PTS-STARTPTS,$sourceVideo[vbefore];")
             append("[2:v]trim=duration=$adSeconds,setpts=PTS-STARTPTS,$sourceVideo[freeze];")
             append("[1:v]trim=duration=$adSeconds,setpts=PTS-STARTPTS,scale=$overlayW:$overlayH,chromakey=$color:$similarity:0.08[adkey];")
             append("[freeze][adkey]overlay=x=$overlayX:y=$overlayY:eof_action=pass,trim=duration=$adSeconds,setpts=PTS-STARTPTS,format=yuv420p[vad];")
-            append("[0:v]trim=start=$resume:duration=30,setpts=PTS-STARTPTS,$sourceVideo[vafter];")
+            append("[0:v]trim=start=$resume:duration=$afterSeconds,setpts=PTS-STARTPTS,$sourceVideo[vafter];")
             append("[vbefore][vad][vafter]concat=n=3:v=1:a=0[vout];")
-            append("$sourceAudio" + "atrim=start=$start:duration=30,aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[abefore];")
+            append("$sourceAudio" + "atrim=start=$start:duration=$beforeSeconds,aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[abefore];")
             append("$adAudio" + "atrim=duration=$adSeconds,aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[aad];")
-            append("$sourceAudio" + "atrim=start=$resume:duration=30,aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[aafter];")
+            append("$sourceAudio" + "atrim=start=$resume:duration=$afterSeconds,aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[aafter];")
             append("[abefore][aad][aafter]concat=n=3:v=0:a=1[aout]")
         }
         return arrayOf(
             "-y", "-i", source, "-i", ad, "-loop", "1", "-framerate", "30",
             "-t", adSeconds, "-i", freeze,
-            "-f", "lavfi", "-t", seconds(60_000L + adDurationMs), "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+            "-f", "lavfi", "-t", seconds(totalDurationMs), "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
             "-f", "lavfi", "-t", adSeconds, "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
             "-filter_complex", filter,
             "-map", "[vout]", "-map", "[aout]",
             "-c:v", "h264_mediacodec", "-b:v", "5M", "-r", "30", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-            "-movflags", "+faststart", "-t", seconds(60_000L + adDurationMs), output
+            "-movflags", "+faststart", "-t", seconds(totalDurationMs), output
         )
     }
 
@@ -195,12 +210,67 @@ class VideoExportEngine(private val context: Context) {
         return (seconds * 1000.0).toLong()
     }
 
-    private fun copyToCache(uri: Uri, destination: File): File {
+    private fun executeWithProgress(
+        arguments: Array<String>,
+        label: String,
+        expectedDurationMs: Long,
+        onProgress: (String) -> Unit
+    ): com.arthenica.ffmpegkit.FFmpegSession {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var completed: com.arthenica.ffmpegkit.FFmpegSession? = null
+        FFmpegKit.executeWithArgumentsAsync(
+            arguments,
+            { session -> completed = session; latch.countDown() },
+            { },
+            { statistics ->
+                val time = statistics.time.coerceAtLeast(0L)
+                val percent = if (expectedDurationMs > 0L) {
+                    ((time * 100L) / expectedDurationMs).coerceIn(0L, 99L)
+                } else 0L
+                onProgress("$label: рендеринг $percent%")
+            }
+        )
+        latch.await()
+        return completed ?: error("FFmpeg завершился без результата.")
+    }
+
+    private fun copyToCache(
+        uri: Uri,
+        destination: File,
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
+    ): File {
+        val total = context.contentResolver.query(
+            uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null
+        )?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else -1L
+        } ?: -1L
         context.contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(destination).use { output -> input.copyTo(output) }
+            FileOutputStream(destination).use { output ->
+                val buffer = ByteArray(1024 * 1024)
+                var copied = 0L
+                var lastReported = 0L
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                    copied += count
+                    if (copied - lastReported >= 8L * 1024L * 1024L || (total > 0L && copied >= total)) {
+                        onProgress(copied, total)
+                        lastReported = copied
+                    }
+                }
+                onProgress(copied, total)
+            }
         } ?: error("Не удалось прочитать выбранный видеофайл.")
         check(destination.length() > 0L) { "Выбранный видеофайл пустой." }
         return destination
+    }
+
+    private fun copyProgress(label: String, done: Long, total: Long): String {
+        val copiedMb = done / (1024L * 1024L)
+        return if (total > 0L) {
+            "$label: копирование $copiedMb из ${total / (1024L * 1024L)} МБ"
+        } else "$label: скопировано $copiedMb МБ"
     }
 
     private fun seconds(ms: Long): String = String.format(Locale.US, "%.3f", ms / 1000.0)
