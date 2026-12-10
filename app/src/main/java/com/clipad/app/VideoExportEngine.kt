@@ -110,17 +110,17 @@ class VideoExportEngine(private val context: Context) {
         val sourceAudio = if (sourceHasAudio) "[0:a:0]" else "[3:a:0]"
         val adAudio = if (adHasAudio) "[1:a:0]" else "[4:a:0]"
 
-        val sourceVideo = "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280:x='(in_w-out_w)*$cropX/200':y='(in_h-out_h)/2',setsar=1,fps=30,format=yuv420p"
+        val sourceVideo = "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280:x='(iw-ow)*$cropX/200':y='(ih-oh)/2',setsar=1,fps=30,format=yuv420p"
         val filter = buildString {
             append("[0:v]trim=start=$start:duration=30,setpts=PTS-STARTPTS,$sourceVideo[vbefore];")
             append("[2:v]trim=duration=$adSeconds,setpts=PTS-STARTPTS,$sourceVideo[freeze];")
             append("[1:v]trim=duration=$adSeconds,setpts=PTS-STARTPTS,scale=$overlayW:$overlayH,chromakey=$color:$similarity:0.08[adkey];")
-            append("[freeze][adkey]overlay=x=$overlayX:y=$overlayY:shortest=1,trim=duration=$adSeconds,setpts=PTS-STARTPTS,format=yuv420p[vad];")
+            append("[freeze][adkey]overlay=x=$overlayX:y=$overlayY:eof_action=pass,trim=duration=$adSeconds,setpts=PTS-STARTPTS,format=yuv420p[vad];")
             append("[0:v]trim=start=$resume:duration=30,setpts=PTS-STARTPTS,$sourceVideo[vafter];")
             append("[vbefore][vad][vafter]concat=n=3:v=1:a=0[vout];")
-            append("$sourceAudio" + "atrim=start=$start:duration=30,asetpts=PTS-STARTPTS[abefore];")
-            append("$adAudio" + "atrim=duration=$adSeconds,asetpts=PTS-STARTPTS[aad];")
-            append("$sourceAudio" + "atrim=start=$resume:duration=30,asetpts=PTS-STARTPTS[aafter];")
+            append("$sourceAudio" + "atrim=start=$start:duration=30,aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[abefore];")
+            append("$adAudio" + "atrim=duration=$adSeconds,aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[aad];")
+            append("$sourceAudio" + "atrim=start=$resume:duration=30,aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[aafter];")
             append("[abefore][aad][aafter]concat=n=3:v=0:a=1[aout]")
         }
         return arrayOf(
