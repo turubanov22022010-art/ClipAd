@@ -243,7 +243,7 @@ class MainActivity : ComponentActivity() {
                 val settings = VideoExportEngine.Settings(
                     cropProgress = prefs.getInt("crop_offset", 100),
                     keyColor = prefs.getInt("key_color", Color.GREEN),
-                    tolerance = prefs.getInt("key_tolerance", 85),
+                    tolerance = prefs.getInt("key_tolerance", 25),
                     overlayX = prefs.getFloat("overlay_x", 38f),
                     overlayY = prefs.getFloat("overlay_y", 170f),
                     overlayWidth = prefs.getInt("overlay_width", 230),
