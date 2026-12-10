@@ -20,7 +20,8 @@ class VideoExportEngine(private val context: Context) {
         val overlayY: Float,
         val overlayWidth: Int,
         val overlayHeight: Int,
-        val useAlpha: Boolean
+        val useAlpha: Boolean,
+        val outputHeight: Int
     )
 
 
@@ -168,15 +169,18 @@ class VideoExportEngine(private val context: Context) {
         val color = String.format(Locale.US, "0x%02X%02X%02X",
             Color.red(settings.keyColor), Color.green(settings.keyColor), Color.blue(settings.keyColor))
         val similarity = (settings.tolerance.coerceIn(0, 255) / 1000.0).coerceIn(0.01, 0.25)
-        val overlayW = (settings.overlayWidth / 300.0 * 720.0).toInt().coerceIn(80, 720)
-        val overlayH = (settings.overlayHeight / 533.0 * 1280.0).toInt().coerceIn(45, 1280)
-        val overlayX = (settings.overlayX / 300.0 * 720.0).toInt().coerceIn(0, 720 - overlayW)
-        val overlayY = (settings.overlayY / 533.0 * 1280.0).toInt().coerceIn(0, 1280 - overlayH)
+        val outH = if (settings.outputHeight >= 1920) 1920 else 1280
+        val outW = if (outH == 1920) 1080 else 720
+        val bitrate = if (outH == 1920) "18M" else "10M"
+        val overlayW = (settings.overlayWidth / 300.0 * outW).toInt().coerceIn(80, outW)
+        val overlayH = (settings.overlayHeight / 533.0 * outH).toInt().coerceIn(45, outH)
+        val overlayX = (settings.overlayX / 300.0 * outW).toInt().coerceIn(0, outW - overlayW)
+        val overlayY = (settings.overlayY / 533.0 * outH).toInt().coerceIn(0, outH - overlayH)
         val cropX = settings.cropProgress.coerceIn(0, 200)
         val sourceAudio = if (sourceHasAudio) "[0:a:0]" else "[3:a:0]"
         val adAudio = if (adHasAudio) "[1:a:0]" else "[4:a:0]"
 
-        val sourceVideo = "scale=720:1280:force_original_aspect_ratio=increase:force_divisible_by=2:flags=lanczos,crop=720:1280:(iw-720)*$cropX/200:(ih-1280)/2,setsar=1,fps=30,format=yuv420p"
+        val sourceVideo = "scale=$outW:$outH:force_original_aspect_ratio=increase:force_divisible_by=2:flags=lanczos,crop=$outW:$outH:(iw-$outW)*$cropX/200:(ih-$outH)/2,setsar=1,fps=30,format=yuv420p"
         val filter = buildString {
             append("[0:v]trim=start=$start:duration=$beforeSeconds,setpts=PTS-STARTPTS,$sourceVideo[vbefore];")
             append("[2:v]trim=duration=$adSeconds,setpts=PTS-STARTPTS,$sourceVideo[freeze];")
@@ -200,7 +204,7 @@ class VideoExportEngine(private val context: Context) {
             "-f", "lavfi", "-t", adSeconds, "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
             "-filter_complex", filter,
             "-map", "[vout]", "-map", "[aout]",
-            "-c:v", "h264_mediacodec", "-b:v", "12M", "-maxrate", "14M", "-bufsize", "24M", "-r", "30", "-pix_fmt", "yuv420p",
+            "-c:v", "h264_mediacodec", "-b:v", bitrate, "-maxrate", if (outH == 1920) "22M" else "12M", "-bufsize", if (outH == 1920) "36M" else "20M", "-r", "30", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
             "-movflags", "+faststart", "-t", seconds(totalDurationMs), output
         )
