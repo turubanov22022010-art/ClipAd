@@ -22,6 +22,48 @@ class VideoExportEngine(private val context: Context) {
         val overlayHeight: Int
     )
 
+
+    fun createPreview(
+        sourceUri: Uri,
+        adUri: Uri,
+        settings: Settings,
+        onProgress: (String) -> Unit
+    ): File {
+        val workDir = File(context.cacheDir, "clipad_preview").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val source = copyToCache(sourceUri, File(workDir, "source.mp4"))
+        val ad = copyToCache(adUri, File(workDir, "ad.mp4"))
+        val sourceDuration = probeDuration(source.absolutePath)
+        val adDuration = probeDuration(ad.absolutePath)
+        val segment = SegmentPlanner.create(sourceDuration, adDuration).firstOrNull()
+            ?: error("В исходнике нет ни одной полной минуты для предпросмотра.")
+        val freeze = File(workDir, "freeze.png")
+        onProgress("Создаю стоп-кадр для предпросмотра…")
+        val freezeSession = FFmpegKit.executeWithArguments(arrayOf(
+            "-y", "-ss", seconds(segment.adInsertAtMs), "-i", source.absolutePath,
+            "-frames:v", "1", "-update", "1", freeze.absolutePath
+        ))
+        check(ReturnCode.isSuccess(freezeSession.returnCode)) {
+            "Не удалось создать стоп-кадр: ${freezeSession.failStackTrace ?: freezeSession.allLogsAsString}"
+        }
+        val preview = File(workDir, "preview.mp4")
+        onProgress("Рендерю предпросмотр первого фрагмента…")
+        val render = FFmpegKit.executeWithArguments(buildRenderArguments(
+            source.absolutePath, ad.absolutePath, freeze.absolutePath,
+            preview.absolutePath, segment.sourceStartMs, adDuration, settings,
+            hasAudio(source.absolutePath), hasAudio(ad.absolutePath)
+        ))
+        check(ReturnCode.isSuccess(render.returnCode)) {
+            "Ошибка предпросмотра: ${render.failStackTrace ?: render.allLogsAsString}"
+        }
+        check(preview.exists() && preview.length() > 0L) {
+            "FFmpeg не создал файл предпросмотра."
+        }
+        return preview
+    }
+
     fun export(
         sourceUri: Uri,
         adUri: Uri,
