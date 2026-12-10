@@ -3,6 +3,7 @@
     <application
         android:allowBackup="true"
         android:label="ClipAd"
+        android:icon="@drawable/ic_clipad"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:supportsRtl="true">
         <activity
