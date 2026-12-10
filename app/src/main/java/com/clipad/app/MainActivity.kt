@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var folderInfo: TextView
     private lateinit var cropInfo: TextView
     private lateinit var statusInfo: TextView
+    private lateinit var exportButton: Button
 
     private val sourcePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) acceptVideo(uri, true)
@@ -175,6 +176,50 @@ class MainActivity : ComponentActivity() {
         root.addView(actionButton("Выбрать папку сохранения") { folderPicker.launch(null) })
         folderInfo = info("Папка сохранения не выбрана")
         root.addView(folderInfo)
+        exportButton = actionButton("Собрать видео") {
+            val source = sourceUri
+            val ad = adUri
+            val folder = outputTreeUri
+            if (source == null || ad == null || folder == null) {
+                Toast.makeText(this, "Сначала выбери исходник, рекламу и папку сохранения", Toast.LENGTH_LONG).show()
+            } else {
+                val settings = VideoExportEngine.Settings(
+                    cropProgress = prefs.getInt("crop_offset", 100),
+                    keyColor = prefs.getInt("key_color", Color.GREEN),
+                    tolerance = prefs.getInt("key_tolerance", 85),
+                    overlayX = prefs.getFloat("overlay_x", 38f),
+                    overlayY = prefs.getFloat("overlay_y", 170f),
+                    overlayWidth = prefs.getInt("overlay_width", 230),
+                    overlayHeight = prefs.getInt("overlay_height", 130)
+                )
+                exportButton.isEnabled = false
+                statusInfo.text = "Запускаю локальную обработку…"
+                Thread {
+                    try {
+                        val files = VideoExportEngine(this).export(source, ad, folder, settings) { message ->
+                            runOnUiThread { statusInfo.text = message }
+                        }
+                        runOnUiThread {
+                            statusInfo.text = "Готово. Создано файлов: ${files.size}"
+                            exportButton.isEnabled = true
+                            android.app.AlertDialog.Builder(this)
+                                .setTitle("Экспорт завершён")
+                                .setMessage(files.joinToString("\n"))
+                                .setPositiveButton("Отлично", null)
+                                .show()
+                        }
+                    } catch (error: Throwable) {
+                        runOnUiThread {
+                            statusInfo.text = "Ошибка сборки: ${error.localizedMessage ?: error.javaClass.simpleName}"
+                            exportButton.isEnabled = true
+                            Toast.makeText(this, "Не удалось собрать видео", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.start()
+            }
+        }
+        root.addView(exportButton)
+
         root.addView(actionButton("Проверить план нарезки") {
             val source = sourceUri
             val ad = adUri
@@ -207,8 +252,8 @@ class MainActivity : ComponentActivity() {
         })
 
         root.addView(section("Параметры обработки"))
-        root.addView(info("• Кадр 9:16, экспорт 720×1280 / 30 FPS\n• Только полные минутные фрагменты\n• На отметке 00:30 — стоп-кадр и рекламный MP4\n• После рекламы исходное видео продолжится с 00:30\n• Настройки выбора файлов сохраняются между запусками"))
-        statusInfo = info("Выбери исходник, рекламу и папку, затем проверь план нарезки. Экспорт видео будет следующим этапом.")
+        root.addView(info("• Кадр 9:16, экспорт 720×1280 / 30 FPS\n• Только полные минутные фрагменты\n• На отметке 00:30 — стоп-кадр и рекламный MP4\n• После рекламы исходное видео продолжится с 00:30\n• Экспорт MP4 выполняется локально через FFmpeg\n• Настройки выбора файлов сохраняются между запусками"))
+        statusInfo = info("Выбери исходник, рекламу и папку, настрой оверлей и нажми «Собрать видео».")
         statusInfo.setTextColor(0xFFFFD18A.toInt())
         root.addView(statusInfo)
         setContentView(scroll)
