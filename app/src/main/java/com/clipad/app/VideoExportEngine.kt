@@ -179,7 +179,7 @@ class VideoExportEngine(private val context: Context) {
         val filter = buildString {
             append("[0:v]trim=start=$start:duration=$beforeSeconds,setpts=PTS-STARTPTS,$sourceVideo[vbefore];")
             append("[2:v]trim=duration=$adSeconds,setpts=PTS-STARTPTS,$sourceVideo[freeze];")
-            append("[1:v]trim=duration=$adSeconds,setpts=PTS-STARTPTS,scale=$overlayW:$overlayH:flags=lanczos,format=rgba,chromakey=$color:$similarity:0.06[adkey];")
+            append("[1:v]trim=duration=$adSeconds,setpts=PTS-STARTPTS,scale=$overlayW:$overlayH:flags=lanczos,chromakey=$color:$similarity:0.06[adkey];")
             append("[freeze][adkey]overlay=x=$overlayX:y=$overlayY:eof_action=pass,trim=duration=$adSeconds,setpts=PTS-STARTPTS,format=yuv420p[vad];")
             append("[0:v]trim=start=$resume:duration=$afterSeconds,setpts=PTS-STARTPTS,$sourceVideo[vafter];")
             append("[vbefore][vad][vafter]concat=n=3:v=1:a=0[vout];")
