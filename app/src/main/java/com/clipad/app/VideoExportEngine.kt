@@ -58,12 +58,12 @@ class VideoExportEngine(private val context: Context) {
         }
         val preview = File(workDir, "preview.mp4")
         onProgress("Рендерю предпросмотр первого фрагмента…")
-        val render = FFmpegKit.executeWithArguments(buildRenderArguments(
+        val render = executeWithProgress(buildRenderArguments(
             source.absolutePath, ad.absolutePath, freeze.absolutePath,
             preview.absolutePath, segment.adInsertAtMs - 5_000L, adDuration, settings,
             hasAudio(source.absolutePath), hasAudio(ad.absolutePath),
             beforeDurationMs = 5_000L, afterDurationMs = 5_000L
-        ), "Предпросмотр", 10_000L + adDuration)
+        ), "Предпросмотр", 10_000L + adDuration, onProgress)
         check(ReturnCode.isSuccess(render.returnCode)) {
             "Ошибка предпросмотра: ${render.failStackTrace ?: render.allLogsAsString}"
         }
@@ -84,9 +84,17 @@ class VideoExportEngine(private val context: Context) {
             deleteRecursively()
             mkdirs()
         }
-        val source = copyToCache(sourceUri, File(workDir, "source.mp4"))
-        val ad = copyToCache(adUri, File(workDir, "ad.mp4"))
+        onProgress("Копирую исходное видео…")
+        val source = copyToCache(sourceUri, File(workDir, "source.mp4")) { done, total ->
+            onProgress(copyProgress("Исходник", done, total))
+        }
+        onProgress("Копирую рекламный ролик…")
+        val ad = copyToCache(adUri, File(workDir, "ad.mp4")) { done, total ->
+            onProgress(copyProgress("Реклама", done, total))
+        }
+        onProgress("Анализирую исходное видео…")
         val sourceDuration = probeDuration(source.absolutePath)
+        onProgress("Анализирую рекламный ролик…")
         val adDuration = probeDuration(ad.absolutePath)
         val segments = SegmentPlanner.create(sourceDuration, adDuration)
         val sourceHasAudio = hasAudio(source.absolutePath)
