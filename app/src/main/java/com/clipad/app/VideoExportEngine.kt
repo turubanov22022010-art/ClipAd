@@ -1,0 +1,149 @@
+package com.clipad.app
+
+import android.content.Context
+import android.net.Uri
+import android.graphics.Color
+import androidx.documentfile.provider.DocumentFile
+import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.FFprobeKit
+import com.arthenica.ffmpegkit.ReturnCode
+import java.io.File
+import java.io.FileOutputStream
+import java.util.Locale
+
+class VideoExportEngine(private val context: Context) {
+    data class Settings(
+        val cropProgress: Int,
+        val keyColor: Int,
+        val tolerance: Int,
+        val overlayX: Float,
+        val overlayY: Float,
+        val overlayWidth: Int,
+        val overlayHeight: Int
+    )
+
+    fun export(
+        sourceUri: Uri,
+        adUri: Uri,
+        outputTreeUri: Uri,
+        settings: Settings,
+        onProgress: (String) -> Unit
+    ): List<String> {
+        val workDir = File(context.cacheDir, "clipad_export").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val source = copyToCache(sourceUri, File(workDir, "source.mp4"))
+        val ad = copyToCache(adUri, File(workDir, "ad.mp4"))
+        val sourceDuration = probeDuration(source.absolutePath)
+        val adDuration = probeDuration(ad.absolutePath)
+        val segments = SegmentPlanner.create(sourceDuration, adDuration)
+        val target = DocumentFile.fromTreeUri(context, outputTreeUri)
+            ?: error("Не удалось открыть выбранную папку сохранения.")
+
+        val completed = mutableListOf<String>()
+        segments.forEach { segment ->
+            onProgress("Подготовка фрагмента ${segment.index} из ${segments.size}…")
+            val freeze = File(workDir, "freeze_${segment.index}.png")
+            val freezeSession = FFmpegKit.executeWithArguments(arrayOf(
+                "-y", "-ss", seconds(segment.adInsertAtMs), "-i", source.absolutePath,
+                "-frames:v", "1", "-update", "1", freeze.absolutePath
+            ))
+            check(ReturnCode.isSuccess(freezeSession.returnCode)) {
+                "Не удалось создать стоп-кадр фрагмента ${segment.index}: ${freezeSession.failStackTrace ?: freezeSession.allLogsAsString}"
+            }
+
+            val tempOutput = File(workDir, "clip_${segment.index}.mp4")
+            val command = buildRenderArguments(
+                source.absolutePath, ad.absolutePath, freeze.absolutePath,
+                tempOutput.absolutePath, segment.sourceStartMs, adDuration, settings
+            )
+            onProgress("Рендер фрагмента ${segment.index} из ${segments.size}…")
+            val render = FFmpegKit.executeWithArguments(command)
+            check(ReturnCode.isSuccess(render.returnCode)) {
+                "Ошибка рендера фрагмента ${segment.index}: ${render.failStackTrace ?: render.allLogsAsString}"
+            }
+            check(tempOutput.exists() && tempOutput.length() > 0L) {
+                "FFmpeg завершился без выходного MP4 для фрагмента ${segment.index}."
+            }
+
+            val name = "ClipAd_${String.format(Locale.US, "%03d", segment.index)}.mp4"
+            val document = target.createFile("video/mp4", name)
+                ?: error("Не удалось создать файл $name в выбранной папке.")
+            context.contentResolver.openOutputStream(document.uri, "w")?.use { output ->
+                tempOutput.inputStream().use { input -> input.copyTo(output) }
+            } ?: error("Не удалось записать $name в выбранную папку.")
+            completed += name
+            tempOutput.delete()
+            freeze.delete()
+            onProgress("Готово: ${completed.size} из ${segments.size}")
+        }
+        workDir.deleteRecursively()
+        return completed
+    }
+
+    private fun buildRenderArguments(
+        source: String,
+        ad: String,
+        freeze: String,
+        output: String,
+        startMs: Long,
+        adDurationMs: Long,
+        settings: Settings
+    ): Array<String> {
+        val adSeconds = seconds(adDurationMs)
+        val start = seconds(startMs)
+        val resume = seconds(startMs + SegmentPlanner.AD_INSERT_OFFSET_MS)
+        val color = String.format(Locale.US, "0x%02X%02X%02X",
+            Color.red(settings.keyColor), Color.green(settings.keyColor), Color.blue(settings.keyColor))
+        val similarity = (settings.tolerance.coerceIn(0, 255) / 255.0).coerceIn(0.02, 0.75)
+        val overlayW = (settings.overlayWidth / 300.0 * 720.0).toInt().coerceIn(80, 700)
+        val overlayH = (settings.overlayHeight / 533.0 * 1280.0).toInt().coerceIn(45, 1200)
+        val overlayX = (settings.overlayX / 300.0 * 720.0).toInt().coerceIn(0, 720 - overlayW)
+        val overlayY = (settings.overlayY / 533.0 * 1280.0).toInt().coerceIn(0, 1280 - overlayH)
+        val cropX = settings.cropProgress.coerceIn(0, 200)
+
+        val sourceVideo = "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280:x='(in_w-out_w)*$cropX/200':y='(in_h-out_h)/2',setsar=1,fps=30,format=yuv420p"
+        val filter = buildString {
+            append("[0:v]trim=start=$start:duration=30,setpts=PTS-STARTPTS,$sourceVideo[vbefore];")
+            append("[2:v]trim=duration=$adSeconds,setpts=PTS-STARTPTS,$sourceVideo[freeze];")
+            append("[1:v]trim=duration=$adSeconds,setpts=PTS-STARTPTS,scale=$overlayW:$overlayH,chromakey=$color:$similarity:0.08[adkey];")
+            append("[freeze][adkey]overlay=x=$overlayX:y=$overlayY:shortest=1,trim=duration=$adSeconds,setpts=PTS-STARTPTS,format=yuv420p[vad];")
+            append("[0:v]trim=start=$resume:duration=30,setpts=PTS-STARTPTS,$sourceVideo[vafter];")
+            append("[vbefore][vad][vafter]concat=n=3:v=1:a=0[vout];")
+            append("[0:a:0]atrim=start=$start:duration=30,asetpts=PTS-STARTPTS[abefore];")
+            append("[1:a:0]atrim=duration=$adSeconds,asetpts=PTS-STARTPTS[aad];")
+            append("[0:a:0]atrim=start=$resume:duration=30,asetpts=PTS-STARTPTS[aafter];")
+            append("[abefore][aad][aafter]concat=n=3:v=0:a=1[aout]")
+        }
+        return arrayOf(
+            "-y", "-i", source, "-i", ad, "-loop", "1", "-framerate", "30",
+            "-t", adSeconds, "-i", freeze,
+            "-filter_complex", filter,
+            "-map", "[vout]", "-map", "[aout]",
+            "-c:v", "h264_mediacodec", "-b:v", "5M", "-r", "30", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+            "-movflags", "+faststart", "-t", seconds(60_000L + adDurationMs), output
+        )
+    }
+
+    private fun probeDuration(path: String): Long {
+        val session = FFprobeKit.executeWithArguments(arrayOf(
+            "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", path
+        ))
+        check(ReturnCode.isSuccess(session.returnCode)) { "Не удалось прочитать длительность видео: ${session.allLogsAsString}" }
+        val seconds = session.output?.trim()?.toDoubleOrNull()
+            ?: error("FFprobe не вернул длительность видео.")
+        return (seconds * 1000.0).toLong()
+    }
+
+    private fun copyToCache(uri: Uri, destination: File): File {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(destination).use { output -> input.copyTo(output) }
+        } ?: error("Не удалось прочитать выбранный видеофайл.")
+        check(destination.length() > 0L) { "Выбранный видеофайл пустой." }
+        return destination
+    }
+
+    private fun seconds(ms: Long): String = String.format(Locale.US, "%.3f", ms / 1000.0)
+}
