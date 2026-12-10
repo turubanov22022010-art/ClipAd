@@ -15,6 +15,8 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.VideoView
+import android.widget.MediaController
 import androidx.activity.result.contract.ActivityResultContracts
 
 class MainActivity : ComponentActivity() {
@@ -151,6 +153,58 @@ class MainActivity : ComponentActivity() {
                 AdOverlayEditor(this, source, ad, prefs) {
                     statusInfo.text = "Настройки рекламной вставки сохранены."
                 }.show()
+            }
+        })
+
+
+        root.addView(actionButton("Предпросмотр готового фрагмента") {
+            val source = sourceUri
+            val ad = adUri
+            if (source == null || ad == null) {
+                Toast.makeText(this, "Сначала выбери исходное видео и рекламный MP4", Toast.LENGTH_LONG).show()
+            } else {
+                val settings = VideoExportEngine.Settings(
+                    cropProgress = prefs.getInt("crop_offset", 100),
+                    keyColor = prefs.getInt("key_color", Color.GREEN),
+                    tolerance = prefs.getInt("key_tolerance", 85),
+                    overlayX = prefs.getFloat("overlay_x", 38f),
+                    overlayY = prefs.getFloat("overlay_y", 170f),
+                    overlayWidth = prefs.getInt("overlay_width", 230),
+                    overlayHeight = prefs.getInt("overlay_height", 130)
+                )
+                statusInfo.text = "Готовлю предпросмотр первого минутного фрагмента…"
+                Thread {
+                    try {
+                        val previewFile = VideoExportEngine(this).createPreview(source, ad, settings) { message ->
+                            runOnUiThread { statusInfo.text = message }
+                        }
+                        runOnUiThread {
+                            val player = VideoView(this)
+                            val controller = MediaController(this)
+                            controller.setAnchorView(player)
+                            player.setMediaController(controller)
+                            val dialog = android.app.AlertDialog.Builder(this)
+                                .setTitle("Предпросмотр готового фрагмента")
+                                .setView(player)
+                                .setPositiveButton("Закрыть") { _, _ -> player.stopPlayback() }
+                                .create()
+                            dialog.setOnDismissListener { player.stopPlayback() }
+                            dialog.show()
+                            dialog.window?.setLayout(
+                                (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+                                (resources.displayMetrics.heightPixels * 0.78f).toInt()
+                            )
+                            player.setVideoPath(previewFile.absolutePath)
+                            player.setOnPreparedListener { it.isLooping = true; player.start() }
+                            statusInfo.text = "Предпросмотр готов. Это первый полный минутный фрагмент с рекламной вставкой."
+                        }
+                    } catch (error: Throwable) {
+                        runOnUiThread {
+                            statusInfo.text = "Ошибка предпросмотра: ${error.localizedMessage ?: error.javaClass.simpleName}"
+                            Toast.makeText(this, "Не удалось создать предпросмотр", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.start()
             }
         })
 
