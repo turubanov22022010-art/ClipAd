@@ -28,7 +28,7 @@ class AdOverlayEditor(
     private val onSaved: () -> Unit
 ) {
     private var keyColor = prefs.getInt("key_color", Color.GREEN)
-    private var tolerance = prefs.getInt("key_tolerance", 85)
+    private var tolerance = prefs.getInt("key_tolerance", 25)
     private var overlayX = prefs.getFloat("overlay_x", 38f)
     private var overlayY = prefs.getFloat("overlay_y", 170f)
     private var overlayWidth = prefs.getInt("overlay_width", 230)
@@ -239,7 +239,7 @@ class AdOverlayEditor(
         val kr = Color.red(keyColor)
         val kg = Color.green(keyColor)
         val kb = Color.blue(keyColor)
-        val threshold = tolerance.toFloat()
+        val threshold = tolerance.toFloat() * 0.55f
         for (i in pixels.indices) {
             val color = pixels[i]
             val dr = (Color.red(color) - kr).toFloat()
